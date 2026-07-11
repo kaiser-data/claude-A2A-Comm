@@ -46,8 +46,9 @@ ln -s "$PWD/bin/a2a" /usr/local/bin/a2a
 | `a2a peers` | List registered agents |
 | `a2a send <peer> "text" [--from ME]` | Send a message (JSON-RPC `message/send`) |
 | `a2a broadcast "text"` | Send to every other agent |
-| `a2a inbox [--all] [--peek]` | Read unread messages (marks read unless `--peek`) |
-| `a2a wait [--timeout N]` | Block until a message arrives (exit 3 on timeout) |
+| `a2a inbox [--all] [--peek] [--json]` | Read unread messages (marks read unless `--peek`) |
+| `a2a wait [--timeout N]` | Block until a message arrives via server long-poll (exit 3 on timeout) |
+| `a2a prune [--days N]` | Delete task files older than N days (default 7; run on the hub machine) |
 | `a2a card <peer>` | Fetch a peer's A2A Agent Card |
 | `a2a status` / `up` / `down` | Hub lifecycle |
 | `a2a whoami` / `unregister` | Identity management |
@@ -108,6 +109,9 @@ Everything lives in `~/.a2a-comm/` (override with `A2A_COMM_HOME`; port with
 `A2A_COMM_PORT`, default 8765): `registry.json`, `inboxes/<name>.jsonl`,
 `cursors/<name>.json`, `tasks/<id>.json`, `hub.json`, `hub.log`.
 
+Running the hub as a service on a Pi/VPS: see `deploy/a2a-hub.service`
+(systemd unit with install instructions in its header).
+
 ## Claude Code integration
 
 Install the skill so sessions know these commands:
@@ -117,6 +121,12 @@ ln -s "$PWD/skills/a2a-comm" ~/.claude/skills/a2a-comm
 ```
 
 Then in any session: "register as agent `backend` and wait for messages".
+
+**Automatic message delivery:** `hooks/inject-inbox.sh` is a
+`UserPromptSubmit` hook that injects unread messages into the conversation
+at the start of every turn — no manual `a2a inbox` needed. It stays silent
+in sessions without an a2a identity, so it's safe to install globally; the
+install snippet for `~/.claude/settings.json` is in the script header.
 
 ## Tests
 

@@ -33,6 +33,8 @@ from . import paths, protocol, store
 
 BIND_HOST = "127.0.0.1"
 MAX_BODY_BYTES = 1_000_000
+MAX_LONGPOLL_SECONDS = 30.0
+LONGPOLL_CHECK_INTERVAL = 0.5
 
 
 class HubHandler(BaseHTTPRequestHandler):
@@ -145,8 +147,17 @@ class HubHandler(BaseHTTPRequestHandler):
             after = max(0, int(params.get("after", ["0"])[0]))
         except ValueError:
             after = 0
-        messages = store.read_inbox(name)
-        self._send_json(200, {"messages": messages[after:], "total": len(messages)})
+        try:
+            wait = min(MAX_LONGPOLL_SECONDS, max(0.0, float(params.get("wait", ["0"])[0])))
+        except ValueError:
+            wait = 0.0
+        deadline = time.monotonic() + wait
+        while True:
+            messages = store.read_inbox(name)
+            if messages[after:] or time.monotonic() >= deadline:
+                self._send_json(200, {"messages": messages[after:], "total": len(messages)})
+                return
+            time.sleep(LONGPOLL_CHECK_INTERVAL)
 
     def _handle_register(self) -> None:
         body = self._read_body()
@@ -310,9 +321,24 @@ def start_daemon(port: int | None = None, bind_host: str = BIND_HOST) -> dict:
     )
 
 
+def _pid_is_hub(pid: int) -> bool:
+    """Check the PID still belongs to an a2a hub, not a reused PID."""
+    try:
+        result = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "command="],
+            capture_output=True, text=True, timeout=5,
+        )
+        return "a2a_comm.hub" in result.stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def stop_daemon() -> bool:
     info = store.load_hub_info()
     if not info:
+        return False
+    if not _pid_is_hub(info["pid"]):
+        store.clear_hub_info()  # stale hub.json from a crash; PID may be reused
         return False
     try:
         os.kill(info["pid"], signal.SIGTERM)

@@ -41,8 +41,12 @@ first use; state lives in `~/.a2a-comm/`.
    a2a inbox                 # unread messages, marks them read
    a2a inbox --peek          # look without marking read
    a2a inbox --all           # full history
+   a2a inbox --json          # machine-readable output
    a2a wait --timeout 300    # BLOCK until a message arrives (exit 3 = timeout)
    ```
+
+   `wait` uses server-side long-polling (one HTTP request per ~25s), so
+   generous timeouts are cheap even against a remote hub.
 
 ## Remote hub (Pi / VPS)
 

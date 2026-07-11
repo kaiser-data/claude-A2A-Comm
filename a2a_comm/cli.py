@@ -31,7 +31,9 @@ def _hub_url() -> str:
     return f"http://{hub.BIND_HOST}:{info['port']}"
 
 
-def _http_json(method: str, url: str, payload: dict | None = None) -> dict:
+def _http_json(
+    method: str, url: str, payload: dict | None = None, timeout: float = 10
+) -> dict:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Content-Type", "application/json")
@@ -39,7 +41,7 @@ def _http_json(method: str, url: str, payload: dict | None = None) -> dict:
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as err:
         try:
@@ -50,8 +52,12 @@ def _http_json(method: str, url: str, payload: dict | None = None) -> dict:
         raise RuntimeError(f"cannot reach hub at {url}: {err.reason}") from err
 
 
-def _fetch_inbox(base: str, name: str, after: int = 0) -> dict:
-    result = _http_json("GET", f"{base}/agents/{name}/inbox?after={after}")
+def _fetch_inbox(base: str, name: str, after: int = 0, wait: float = 0) -> dict:
+    result = _http_json(
+        "GET",
+        f"{base}/agents/{name}/inbox?after={after}&wait={wait:g}",
+        timeout=wait + 10,
+    )
     if "error" in result:
         raise RuntimeError(f"inbox fetch failed: {result['error']}")
     return result
@@ -96,6 +102,21 @@ def _print_message(msg: dict) -> None:
 
 
 def cmd_up(args) -> int:
+    existing = hub.hub_alive()
+    if existing:
+        actual_bind = existing.get("bind", hub.BIND_HOST)
+        if args.bind != actual_bind:
+            print(
+                f"error: hub already running bound to {actual_bind} "
+                f"(pid {existing['pid']}); run `a2a down` first to rebind",
+                file=sys.stderr,
+            )
+            return 1
+        print(
+            f"hub already running on http://{actual_bind}:{existing['port']} "
+            f"(pid {existing['pid']})"
+        )
+        return 0
     info = hub.start_daemon(args.port, args.bind)
     print(f"hub running on http://{args.bind}:{info['port']} (pid {info['pid']})")
     if args.bind != hub.BIND_HOST:
@@ -238,12 +259,14 @@ def cmd_inbox(args) -> int:
     after = 0 if args.all else store.get_cursor(name)
     result = _fetch_inbox(base, name, after)
     messages = result["messages"]
-    if not messages:
+    if args.json:
+        print(json.dumps(messages, ensure_ascii=False))
+    elif not messages:
         print("(inbox empty)" if args.all else "(no unread messages)")
-        return 0
-    for msg in messages:
-        _print_message(msg)
-    if not args.peek:
+    else:
+        for msg in messages:
+            _print_message(msg)
+    if messages and not args.peek:
         store.set_cursor(name, result["total"])
     return 0
 
@@ -252,14 +275,19 @@ def cmd_wait(args) -> int:
     name = _require_identity(args.name)
     base = _hub_url()
     deadline = time.monotonic() + args.timeout
-    while time.monotonic() < deadline:
-        result = _fetch_inbox(base, name, store.get_cursor(name))
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        # server-side long-poll: one request covers up to 25s of waiting
+        result = _fetch_inbox(
+            base, name, store.get_cursor(name), wait=min(25.0, remaining)
+        )
         if result["messages"]:
             for msg in result["messages"]:
                 _print_message(msg)
             store.set_cursor(name, result["total"])
             return 0
-        time.sleep(args.interval)
     print(f"(no message within {args.timeout}s)")
     return 3
 
@@ -268,6 +296,19 @@ def cmd_whoami(args) -> int:
     name = resolve_identity(None)
     print(name or "(no identity set)")
     return 0 if name else 1
+
+
+def cmd_prune(args) -> int:
+    if _remote_url():
+        print(
+            "error: prune operates on local hub state; run it on the hub "
+            "machine (unset A2A_HUB_URL)",
+            file=sys.stderr,
+        )
+        return 1
+    removed = store.prune_tasks(args.days)
+    print(f"pruned {removed} task file(s) older than {args.days:g} day(s)")
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -324,6 +365,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("name", nargs="?", default=None)
     p.add_argument("--all", action="store_true", help="show full history")
     p.add_argument("--peek", action="store_true", help="don't mark as read")
+    p.add_argument("--json", action="store_true", help="output messages as JSON")
     p.set_defaults(func=cmd_inbox)
 
     p = sub.add_parser("wait", help="block until a message arrives")
@@ -334,6 +376,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("whoami", help="print this session's agent name")
     p.set_defaults(func=cmd_whoami)
+
+    p = sub.add_parser("prune", help="delete old task files (run on the hub machine)")
+    p.add_argument("--days", type=float, default=7.0,
+                   help="delete tasks older than this many days (default 7)")
+    p.set_defaults(func=cmd_prune)
 
     return parser
 

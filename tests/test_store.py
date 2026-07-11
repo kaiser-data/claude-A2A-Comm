@@ -2,6 +2,8 @@
 
 import os
 import tempfile
+import threading
+import time
 import unittest
 
 from a2a_comm import paths, store
@@ -53,6 +55,20 @@ class RegistryTests(StoreTestCase):
         self.assertEqual(store.get_agent("alice")["description"], "new")
         self.assertEqual(len(store.list_agents()), 1)
 
+    def test_concurrent_registrations_lose_nothing(self):
+        names = [f"agent-{i}" for i in range(20)]
+        threads = [
+            threading.Thread(target=store.register_agent, args=(n, ""))
+            for n in names
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        registered = {a["name"] for a in store.list_agents()}
+        self.assertEqual(registered, set(names))
+
 
 class InboxTests(StoreTestCase):
     def _msg(self, n):
@@ -100,6 +116,23 @@ class TaskStoreTests(StoreTestCase):
     def test_load_rejects_traversal_ids(self):
         self.assertIsNone(store.load_task("../../etc/passwd"))
         self.assertIsNone(store.load_task("no such"))
+
+    def test_prune_removes_only_old_tasks(self):
+        old_task = {"id": "0f8fad5b-d9cb-469f-a165-708677289501", "kind": "task"}
+        new_task = {"id": "0f8fad5b-d9cb-469f-a165-708677289502", "kind": "task"}
+        store.save_task(old_task)
+        store.save_task(new_task)
+        two_days_ago = time.time() - 2 * 86400
+        os.utime(paths.task_file(old_task["id"]), (two_days_ago, two_days_ago))
+
+        removed = store.prune_tasks(older_than_days=1)
+
+        self.assertEqual(removed, 1)
+        self.assertIsNone(store.load_task(old_task["id"]))
+        self.assertEqual(store.load_task(new_task["id"]), new_task)
+
+    def test_prune_on_empty_dir_is_zero(self):
+        self.assertEqual(store.prune_tasks(older_than_days=1), 0)
 
 
 class HubInfoTests(StoreTestCase):

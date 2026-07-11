@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -151,6 +152,32 @@ class EndToEndTests(HubTestCase):
         self.assertEqual([m["text"] for m in tail["messages"]], ["second"])
 
         self._http("GET", "/agents/ghost/inbox", expect_status=404)
+
+    def test_11b_inbox_longpoll_returns_on_arrival(self):
+        self._http("POST", "/registry", {"name": "dave", "description": ""})
+
+        def send_later():
+            time.sleep(1.0)
+            self._rpc("dave", "message/send",
+                      {"message": protocol.make_message("late arrival", "bob")})
+
+        threading.Thread(target=send_later, daemon=True).start()
+        start = time.monotonic()
+        result = self._http("GET", "/agents/dave/inbox?after=0&wait=10")
+        elapsed = time.monotonic() - start
+
+        self.assertEqual([m["text"] for m in result["messages"]], ["late arrival"])
+        self.assertLess(elapsed, 8, "long-poll should return on arrival, not timeout")
+        self.assertGreaterEqual(elapsed, 0.9, "should have blocked until the send")
+
+    def test_11c_inbox_longpoll_times_out_empty(self):
+        self._http("POST", "/registry", {"name": "erin", "description": ""})
+        start = time.monotonic()
+        result = self._http("GET", "/agents/erin/inbox?after=0&wait=1")
+        elapsed = time.monotonic() - start
+
+        self.assertEqual(result["messages"], [])
+        self.assertGreaterEqual(elapsed, 0.9)
 
     def test_12_bearer_token_auth(self):
         self._http("POST", "/registry", {"name": "alice", "description": ""})

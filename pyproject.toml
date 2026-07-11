@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "a2a-comm"
+version = "0.1.0"
+description = "A2A-protocol messaging between Claude Code sessions"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Martin Kaiser" }]
+keywords = ["a2a", "agent2agent", "claude-code", "agents", "messaging"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX",
+]
+
+[project.urls]
+Repository = "https://github.com/kaiser-data/claude-A2A-Comm"
+
+[project.scripts]
+a2a = "a2a_comm.cli:main"
+
+[tool.setuptools]
+packages = ["a2a_comm"]

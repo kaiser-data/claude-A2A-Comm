@@ -9,6 +9,8 @@ concurrent hub threads cannot interleave lines.
 import fcntl
 import json
 import os
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import paths
@@ -41,30 +43,44 @@ def is_valid_agent_name(name: str) -> bool:
 # --- registry -----------------------------------------------------------
 
 
+@contextmanager
+def _registry_lock():
+    """Serialize registry read-modify-write across hub threads/processes."""
+    paths.data_home().mkdir(parents=True, exist_ok=True)
+    with open(paths.data_home() / "registry.lock", "w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
 def load_registry() -> dict:
     return _read_json(paths.registry_file(), {"agents": {}})
 
 
 def register_agent(name: str, description: str, extra: dict | None = None) -> dict:
-    registry = load_registry()
-    entry = {
-        "name": name,
-        "description": description,
-        "registered_at": now_iso(),
-        **(extra or {}),
-    }
-    updated = {"agents": {**registry["agents"], name: entry}}
-    _write_json_atomic(paths.registry_file(), updated)
-    return entry
+    with _registry_lock():
+        registry = load_registry()
+        entry = {
+            "name": name,
+            "description": description,
+            "registered_at": now_iso(),
+            **(extra or {}),
+        }
+        updated = {"agents": {**registry["agents"], name: entry}}
+        _write_json_atomic(paths.registry_file(), updated)
+        return entry
 
 
 def unregister_agent(name: str) -> bool:
-    registry = load_registry()
-    if name not in registry["agents"]:
-        return False
-    remaining = {k: v for k, v in registry["agents"].items() if k != name}
-    _write_json_atomic(paths.registry_file(), {"agents": remaining})
-    return True
+    with _registry_lock():
+        registry = load_registry()
+        if name not in registry["agents"]:
+            return False
+        remaining = {k: v for k, v in registry["agents"].items() if k != name}
+        _write_json_atomic(paths.registry_file(), {"agents": remaining})
+        return True
 
 
 def get_agent(name: str) -> dict | None:
@@ -134,6 +150,30 @@ def load_task(task_id: str) -> dict | None:
     if not is_valid_agent_name(task_id.replace("-", "")):
         return None
     return _read_json(paths.task_file(task_id), None)
+
+
+def prune_tasks(older_than_days: float) -> int:
+    """Delete task files older than the cutoff; return how many were removed.
+
+    Inbox JSONL files are left untouched: they are compact append-only text,
+    and rewriting them would invalidate index-based read cursors held by
+    remote clients.
+    """
+    tasks_dir = paths.data_home() / "tasks"
+    if not tasks_dir.is_dir():
+        return 0
+    cutoff = time.time() - older_than_days * 86400
+    removed = 0
+    for entry in tasks_dir.iterdir():
+        if not entry.is_file() or entry.suffix != ".json":
+            continue
+        try:
+            if entry.stat().st_mtime < cutoff:
+                entry.unlink()
+                removed += 1
+        except FileNotFoundError:
+            continue
+    return removed
 
 
 # --- hub metadata -------------------------------------------------------
