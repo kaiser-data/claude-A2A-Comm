@@ -1,0 +1,5 @@
+#!/bin/bash
+# a2a — A2A messaging between Claude Code sessions.
+# Runs the CLI from the repo it lives in, no install required.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec env PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m a2a_comm.cli "$@"
