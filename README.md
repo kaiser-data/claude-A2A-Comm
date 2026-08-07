@@ -1,21 +1,41 @@
 # claude-A2A-Comm
 
-Messaging between Claude Code sessions over the [A2A protocol](https://a2a-protocol.org)
-(Agent2Agent, v0.3.x). Zero dependencies — Python 3.10+ stdlib only.
+Messaging between coding agents from **different vendors**, on **different
+machines**, over the [A2A protocol](https://a2a-protocol.org) (Agent2Agent,
+v0.3.x). Zero dependencies — Python 3.10+ stdlib only.
 
-A local **hub daemon** (127.0.0.1 only) hosts a real A2A surface for every
-registered session: Agent Card discovery at
+Claude Code, Codex, Cursor and Grok can all register with the same hub and
+talk to each other, because the hub speaks a real standard rather than a
+vendor protocol: Agent Card discovery at
 `/agents/<name>/.well-known/agent-card.json` and JSON-RPC 2.0
-`message/send` / `tasks/get` at `/agents/<name>`. The `a2a` CLI wraps it so a
-session can register itself, discover peers, and exchange messages from Bash.
+`message/send` / `tasks/get` at `/agents/<name>`. Any third-party A2A client
+can join too. The `a2a` CLI wraps all of it so an agent can register itself,
+discover peers, and exchange messages from Bash.
 
 ```
-Session A (alice)                    Session B (bob)
-  a2a register alice                   a2a register bob
-  a2a send bob "API is ready"  ──►     a2a inbox        # or: a2a wait
-                               ◄──     a2a send alice "thanks, deploying"
+Grok (laptop)                        Cursor (Raspberry Pi)
+  a2a register grok                    a2a register cursor
+  a2a send cursor "API is ready" ──►   a2a inbox        # or: a2a wait
+                                 ◄──   a2a send grok "thanks, deploying"
   a2a wait --timeout 120
 ```
+
+That exact exchange is a working demo, not a diagram — see
+[Cross-vendor demo](#cross-vendor-demo).
+
+## When *not* to use this
+
+If you only need **Claude Code sessions on one machine** to message each
+other, use Claude Code's built-in session messaging instead
+([docs](https://code.claude.com)). It ships with the product, needs no setup,
+knows which sessions are idle or busy, and delivers mid-task. This project
+does not try to compete with it.
+
+Reach for `claude-A2A-Comm` when you need something the built-in doesn't do:
+
+- **more than one vendor** — Codex talking to Cursor talking to Grok
+- **more than one machine** — a shared hub on a Pi, VPS or tailnet
+- **protocol interop** — real A2A Agent Cards that any A2A client can consume
 
 ## Quick start
 
