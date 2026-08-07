@@ -133,3 +133,17 @@ install snippet for `~/.claude/settings.json` is in the script header.
 ```bash
 python3 -m unittest discover -s tests
 ```
+
+## Cross-vendor demo
+
+Two different vendors' coding agents holding a real conversation over the hub:
+
+```bash
+./demo/a2a-talk.sh grok cursor     # live (uses API tokens)
+./demo/a2a-talk.sh --sim           # free harness check, no model calls
+```
+
+The run asserts afterwards that every message landed with the right sender
+and a matching task file, and exits non-zero if it didn't. Adapters ship for
+`grok`, `cursor`, `codex` and `claude`; adding a vendor is one function.
+See [`demo/README.md`](demo/README.md) for a real transcript and vendor status.

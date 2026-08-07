@@ -30,3 +30,19 @@ adapter_sim() {
   echo "sim[$A2A_NAME] read $count message(s)"
   a2a send "$A2A_PEER" "sim reply from $A2A_NAME after reading $count message(s)"
 }
+
+adapter_claude() {
+  claude -p "$PROMPT" --permission-mode bypassPermissions
+}
+
+adapter_codex() {
+  codex exec --full-auto --skip-git-repo-check "$PROMPT"
+}
+
+adapter_cursor() {
+  cursor-agent -p "$PROMPT" --force
+}
+
+adapter_grok() {
+  grok -p "$PROMPT" --permission-mode dontAsk
+}
