@@ -275,14 +275,27 @@ def serve_forever(port: int, bind_host: str = BIND_HOST) -> None:
         store.clear_hub_info()
 
 
+def local_host(bind_host: str) -> str:
+    """A locally reachable host for a hub bound to bind_host.
+
+    A hub bound to a specific address (a tailnet or LAN IP) is not reachable
+    on 127.0.0.1, so probing the loopback would report a running hub as down.
+    Wildcard binds do answer on loopback.
+    """
+    if bind_host in ("0.0.0.0", "::", "*", ""):
+        return "127.0.0.1"
+    return bind_host
+
+
 def hub_alive() -> dict | None:
     """Return hub info if a hub is up and answering, else None."""
     info = store.load_hub_info()
     if not info:
         return None
+    host = local_host(info.get("bind", BIND_HOST))
     try:
         with urllib.request.urlopen(
-            f"http://{BIND_HOST}:{info['port']}/health", timeout=2
+            f"http://{host}:{info['port']}/health", timeout=2
         ) as resp:
             if resp.status == 200:
                 return info

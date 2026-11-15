@@ -28,7 +28,8 @@ def _hub_url() -> str:
     info = hub.hub_alive()
     if not info:
         info = hub.start_daemon()
-    return f"http://{hub.BIND_HOST}:{info['port']}"
+    host = hub.local_host(info.get("bind", hub.BIND_HOST))
+    return f"http://{host}:{info['port']}"
 
 
 def _http_json(
